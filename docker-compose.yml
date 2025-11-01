@@ -1,29 +1,51 @@
-services:
-  redpanda:
-    image: redpandadata/redpanda:v24.2.12
-    command:
-      - redpanda start
-      - --overprovisioned
-      - --smp=1
-      - --memory=1G
-      - --reserve-memory=0M
-      - --node-id=0
-      - --check=false
-      - --kafka-addr=PLAINTEXT://0.0.0.0:9092,OUTSIDE://0.0.0.0:19092
-      - --advertise-kafka-addr=PLAINTEXT://redpanda:9092,OUTSIDE://localhost:19092
-    ports:
-      - "19092:19092"
-      - "9644:9644"
-    networks: [knet]
+################################################################################
+# docker-compose.yml
+#
+# Arquivo de composição Docker para executar um broker Redpanda (compatível com
+# Kafka) e a interface web Console do Redpanda em desenvolvimento/local.
+# Comentários adicionados para explicar cada bloco e as opções usadas.
+################################################################################
 
+services:
+  # Serviço que executa o broker Redpanda (substituto leve de Kafka)
+  redpanda:
+    # Imagem do Redpanda com tag específica (mantém reprodutibilidade)
+    image: redpandadata/redpanda:v24.2.12
+    # Passamos o comando principal e flags para ajustar comportamento em dev
+    command:
+      - redpanda start                 # inicia o processo principal do Redpanda
+      - --overprovisioned              # permite rodar com recursos limitados (útil em dev)
+      - --smp=1                        # número de CPUs virtuais que o Redpanda usa
+      - --memory=1G                    # memória máxima alocada ao processo
+      - --reserve-memory=0M            # memória reservada (0 para ambientes pequenas/máquinas dev)
+      - --node-id=0                    # id do nó (importante em clusters)
+      - --check=false                  # desativa checagens que podem impedir startup em dev
+      - --kafka-addr=PLAINTEXT://0.0.0.0:9092,OUTSIDE://0.0.0.0:19092
+        # kafka-addr define em quais interfaces/portas o broker escuta:
+        #  - PLAINTEXT: porta padrão para comunicação interna entre serviços (9092)
+        #  - OUTSIDE: porta voltada para acesso externo/host (19092)
+      - --advertise-kafka-addr=PLAINTEXT://redpanda:9092,OUTSIDE://localhost:19092
+        # advertise-kafka-addr são os endereços que o broker anuncia para clientes
+        #  - PLAINTEXT://redpanda:9092 -> usado por containers na mesma rede (nome do serviço)
+        #  - OUTSIDE://localhost:19092 -> usado por clientes fora do Docker (mapeado para host)
+    ports:
+      - "19092:19092"   # mapeia a porta OUTSIDE do container para a porta 19092 do host
+      - "9644:9644"     # porta administrativa/metrics do Redpanda (ex.: UI, métricas)
+    networks: [knet]    # conecta este serviço à rede Docker 'knet' (resolve nomes entre containers)
+
+  # Serviço web para gerenciar/visualizar tópicos, mensagens e consumidores
   console:
     image: redpandadata/console:v2.7.2
     environment:
       - KAFKA_BROKERS=redpanda:9092
+        # informa ao Console qual broker usar; usamos o nome do serviço e a porta
+        # interna (PLAINTEXT) para comunicação via rede Docker
     ports:
-      - "8080:8080"
-    depends_on: [redpanda]
-    networks: [knet]
+      - "8080:8080"    # expõe a interface web do Console na porta 8080 do host
+    depends_on: [redpanda]  # garante que o container redpanda seja iniciado primeiro
+                           # OBS: não garante que o Redpanda esteja pronto (sem healthcheck)
+    networks: [knet]        # mesma rede do Redpanda para comunicação por nome
 
 networks:
+  # Rede customizada (bridge) para isolar os serviços e permitir resolução por nome
   knet: {}
